@@ -1,0 +1,533 @@
+Código java- tema: Banco de dados em java
+
+ProdutoDAO
+
+import java.sql.*;
+import java.util.ArrayList;
+import java.util.List;
+
+public class ProdutoDAO {
+
+    public void criarTabelaSeNaoExistir() {
+        String sql = "CREATE TABLE IF NOT EXISTS produto (" +
+                "codigo INTEGER PRIMARY KEY AUTOINCREMENT," +
+                "nome TEXT NOT NULL," +
+                "preco REAL NOT NULL" +
+                ");";
+        try (Connection conn = Database.getConnection();
+             Statement st = conn.createStatement()) {
+            st.execute(sql);
+        } catch (SQLException e) {
+            e.printStackTrace();
+        }
+    }
+
+    public Produto inserir(Produto produto) throws SQLException {
+        String sql = "INSERT INTO produto (nome, preco) VALUES (?, ?)";
+        try (Connection conn = Database.getConnection();
+             PreparedStatement pst = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
+
+            pst.setString(1, produto.getNome());
+            pst.setDouble(2, produto.getPreco());
+            pst.executeUpdate();
+
+            try (ResultSet rs = pst.getGeneratedKeys()) {
+                if (rs.next()) {
+                    produto.setCodigo(rs.getInt(1));
+                }
+            }
+        }
+        return produto;
+    }
+
+    public Produto buscarPorCodigo(int codigo) throws SQLException {
+        String sql = "SELECT * FROM produto WHERE codigo = ?";
+        try (Connection conn = Database.getConnection();
+             PreparedStatement pst = conn.prepareStatement(sql)) {
+
+            pst.setInt(1, codigo);
+            ResultSet rs = pst.executeQuery();
+
+            if (rs.next()) {
+                return new Produto(
+                        rs.getInt("codigo"),
+                        rs.getString("nome"),
+                        rs.getDouble("preco")
+                );
+            }
+        }
+        return null;
+    }
+
+    public List<Produto> buscarPorNome(String nomeBusca) throws SQLException {
+        String sql = "SELECT * FROM produto WHERE nome LIKE ?";
+        List<Produto> lista = new ArrayList<>();
+
+        try (Connection conn = Database.getConnection();
+             PreparedStatement pst = conn.prepareStatement(sql)) {
+
+            pst.setString(1, "%" + nomeBusca + "%");
+            ResultSet rs = pst.executeQuery();
+
+            while (rs.next()) {
+                lista.add(new Produto(
+                        rs.getInt("codigo"),
+                        rs.getString("nome"),
+                        rs.getDouble("preco")
+                ));
+            }
+        }
+        return lista;
+    }
+
+    public List<Produto> listarTodos() throws SQLException {
+        List<Produto> lista = new ArrayList<>();
+        String sql = "SELECT * FROM produto ORDER BY codigo";
+
+        try (Connection conn = Database.getConnection();
+             Statement st = conn.createStatement();
+             ResultSet rs = st.executeQuery(sql)) {
+
+            while (rs.next()) {
+                lista.add(new Produto(
+                        rs.getInt("codigo"),
+                        rs.getString("nome"),
+                        rs.getDouble("preco")
+                ));
+            }
+        }
+        return lista;
+    }
+
+    public boolean excluir(int codigo) throws SQLException {
+        String sql = "DELETE FROM produto WHERE codigo = ?";
+        try (Connection conn = Database.getConnection();
+             PreparedStatement pst = conn.prepareStatement(sql)) {
+
+            pst.setInt(1, codigo);
+            return pst.executeUpdate() > 0;
+        }
+    }
+}
+
+
+TelaProduto
+
+
+import javax.swing.*;
+import javax.swing.table.DefaultTableModel;
+import java.sql.SQLException;
+import java.util.List;
+
+public class TelaProduto extends JFrame {
+
+    private final ProdutoDAO produtoDAO = new ProdutoDAO();
+
+    private JTextField txtCodigo, txtNome, txtPreco;
+    private JTable tabela;
+
+    public TelaProduto() {
+        inicializarComponentes();
+        inicializar();
+    }
+
+    private void inicializarComponentes() {
+        setTitle("Gerenciamento de Produtos");
+        setSize(600, 400);
+        setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
+        setLayout(null);
+
+        JLabel lblCodigo = new JLabel("Código:");
+        lblCodigo.setBounds(20, 20, 80, 25);
+        add(lblCodigo);
+
+        txtCodigo = new JTextField();
+        txtCodigo.setBounds(100, 20, 120, 25);
+        add(txtCodigo);
+
+        JLabel lblNome = new JLabel("Nome:");
+        lblNome.setBounds(20, 60, 80, 25);
+        add(lblNome);
+
+        txtNome = new JTextField();
+        txtNome.setBounds(100, 60, 200, 25);
+        add(txtNome);
+
+        JLabel lblPreco = new JLabel("Preço:");
+        lblPreco.setBounds(20, 100, 80, 25);
+        add(lblPreco);
+
+        txtPreco = new JTextField();
+        txtPreco.setBounds(100, 100, 120, 25);
+        add(txtPreco);
+
+        JButton btnCadastrar = new JButton("Cadastrar");
+        btnCadastrar.setBounds(20, 140, 120, 30);
+        add(btnCadastrar);
+        btnCadastrar.addActionListener(e -> cadastrar());
+
+        JButton btnBuscar = new JButton("Buscar");
+        btnBuscar.setBounds(160, 140, 120, 30);
+        add(btnBuscar);
+        btnBuscar.addActionListener(e -> buscar());
+
+        JButton btnExcluir = new JButton("Excluir");
+        btnExcluir.setBounds(300, 140, 120, 30);
+        add(btnExcluir);
+        btnExcluir.addActionListener(e -> excluir());
+
+        tabela = new JTable(new DefaultTableModel(new Object[]{"Código", "Nome", "Preço"}, 0));
+        JScrollPane scroll = new JScrollPane(tabela);
+        scroll.setBounds(20, 190, 540, 150);
+        add(scroll);
+    }
+
+    public void inicializar() {
+        produtoDAO.criarTabelaSeNaoExistir();
+        try {
+            atualizarTabela();
+        } catch (SQLException e) {
+            throw new RuntimeException(e);
+        }
+    }
+
+    private void cadastrar() {
+        try {
+            String nome = txtNome.getText().trim();
+            double preco = Double.parseDouble(txtPreco.getText().trim().replace(",", "."));
+
+            Produto p = new Produto(nome, preco);
+            produtoDAO.inserir(p);
+
+            JOptionPane.showMessageDialog(this, "Produto cadastrado!");
+            limpar();
+            atualizarTabela();
+
+        } catch (Exception e) {
+            JOptionPane.showMessageDialog(this, "Erro ao cadastrar: " + e.getMessage());
+        }
+    }
+
+    private void buscar() {
+        try {
+            String codigoStr = txtCodigo.getText().trim();
+            String nomeStr = txtNome.getText().trim();
+
+            if (!codigoStr.isEmpty()) {
+                Produto p = produtoDAO.buscarPorCodigo(Integer.parseInt(codigoStr));
+                if (p != null) {
+                    txtNome.setText(p.getNome());
+                    txtPreco.setText(String.valueOf(p.getPreco()));
+                } else {
+                    JOptionPane.showMessageDialog(this, "Produto não encontrado.");
+                }
+            } else if (!nomeStr.isEmpty()) {
+                preencherTabela(produtoDAO.buscarPorNome(nomeStr));
+            } else {
+                atualizarTabela();
+            }
+
+        } catch (Exception e) {
+            JOptionPane.showMessageDialog(this, "Erro ao buscar: " + e.getMessage());
+        }
+    }
+
+    private void excluir() {
+        try {
+            int codigo = Integer.parseInt(txtCodigo.getText().trim());
+
+            if (produtoDAO.excluir(codigo)) {
+                JOptionPane.showMessageDialog(this, "Produto excluído!");
+                limpar();
+                atualizarTabela();
+            } else {
+                JOptionPane.showMessageDialog(this, "Produto não encontrado.");
+            }
+
+        } catch (Exception e) {
+            JOptionPane.showMessageDialog(this, "Erro ao excluir: " + e.getMessage());
+        }
+    }
+
+    private void atualizarTabela() throws SQLException {
+        preencherTabela(produtoDAO.listarTodos());
+    }
+
+    private void preencherTabela(List<Produto> lista) {
+        DefaultTableModel modelo = (DefaultTableModel) tabela.getModel();
+        modelo.setRowCount(0);
+
+        for (Produto p : lista) {
+            modelo.addRow(new Object[]{p.getCodigo(), p.getNome(), p.getPreco()});
+        }
+    }
+
+    private void limpar() {
+        txtCodigo.setText("");
+        txtNome.setText("");
+        txtPreco.setText("");
+    }
+
+    public static void main(String[] args) {
+        SwingUtilities.invokeLater(() -> new TelaProduto().setVisible(true));
+    }
+}
+
+
+Database
+
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.SQLException;
+
+public class Database {
+
+    private static final String DB_URL = "jdbc:sqlite:produtos.db";
+
+    static {
+        try {
+            Class.forName("org.sqlite.JDBC");
+        } catch (ClassNotFoundException e) {
+            System.err.println("Driver SQLite não encontrado: " + e.getMessage());
+        }
+    }
+
+    public static Connection getConnection() throws SQLException {
+        return DriverManager.getConnection(DB_URL);
+    }
+}
+
+
+Produto
+
+public class Produto {
+    private Integer codigo;
+    private String nome;
+    private double preco;
+
+    public Produto() {}
+
+    public Produto(Integer codigo, String nome, double preco) {
+        this.codigo = codigo;
+        this.nome = nome;
+        this.preco = preco;
+    }
+
+    public Produto(String nome, double preco) {
+        this.nome = nome;
+        this.preco = preco;
+    }
+
+    public Integer getCodigo() { return codigo; }
+    public void setCodigo(Integer codigo) { this.codigo = codigo; }
+
+    public String getNome() { return nome; }
+    public void setNome(String nome) { this.nome = nome; }
+
+    public double getPreco() { return preco; }
+    public void setPreco(double preco) { this.preco = preco; }
+}
+
+Códigos web e mobile:
+
+index.html`
+
+html
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Cursinho de Química — Preparatório</title>
+  <link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+  <header class="hero">
+    <div class="container">
+      <h1>Cursinho de Química</h1>
+      <p>Preparatório para vestibulares e ENEM — aulas presenciais e online.</p>
+      <a id="btn-cadastrar" class="btn" href="#inscricao">Inscreva-se</a>
+    </div>
+  </header>
+
+  <main class="container">
+    <section id="sobre">
+      <h2>Sobre o Cursinho</h2>
+      <p>Oferecemos aulas teóricas, práticas em laboratório e plantões de dúvidas com foco em química geral e orgânica.</p>
+    </section>
+
+    <section id="cursos">
+      <h2>Turmas e Cursos</h2>
+      <div id="lista-cursos">Carregando cursos...</div>
+    </section>
+
+    <section id="inscricao">
+      <h2>Inscrição</h2>
+      <form id="form-inscricao">
+        <label>Nome<br><input type="text" id="nome" required></label>
+        <label>E-mail<br><input type="email" id="email" required></label>
+        <label>Curso desejado<br>
+          <select id="curso-select"></select>
+        </label>
+        <button type="submit" class="btn">Enviar inscrição</button>
+      </form>
+      <div id="resultado"></div>
+    </section>
+  </main>
+
+  <footer>
+    <p>© <span id="ano"></span> Cursinho de Química — Todos os direitos reservados.</p>
+  </footer>
+
+  <script src="js/app.js"></script>
+</body>
+</html>
+
+styles.css
+
+css
+:root{--accent:#065f46;--muted:#666}
+*{box-sizing:border-box}
+body{font-family:system-ui,Segoe UI,Roboto,Arial,sans-serif;margin:0;color:#222}
+.container{max-width:980px;margin:0 auto;padding:24px}
+.hero{background:linear-gradient(135deg,#e0f2fe,#fff);padding:48px 0;text-align:center}
+.hero h1{margin:0;font-size:2.2rem;color:var(--accent)}
+.btn{display:inline-block;margin-top:12px;padding:10px 16px;background:var(--accent);color:#fff;text-decoration:none;border-radius:8px}
+section{margin-top:28px}
+#lista-cursos{display:flex;gap:12px;flex-wrap:wrap}
+.card{border:1px solid #eee;padding:12px;border-radius:8px;min-width:220px}
+footer{background:#fafafa;padding:12px;text-align:center;color:var(--muted);margin-top:36px}
+label{display:block;margin-bottom:8px}
+input,select{width:100%;padding:8px;border:1px solid #ddd;border-radius:6px}
+
+
+app.js
+
+javascript
+
+const BACKEND = location.hostname === 'localhost' ? 'http://localhost:8080' : 'http://192.168.0.45:8080';
+
+const listaCursosEl = document.getElementById('lista-cursos');
+const cursoSelect = document.getElementById('curso-select');
+const form = document.getElementById('form-inscricao');
+const anoEl = document.getElementById('ano');
+ano = new Date(); anoEl.textContent = nano.getFullYear();
+
+async function carregarCursos(){
+  try{
+    const res = await fetch(BACKEND + '/cursos');
+    if(!res.ok) throw new Error('Erro ao buscar cursos');
+    const cursos = await res.json();
+    listaCursosEl.innerHTML = '';
+    cursoSelect.innerHTML = '';
+    cursos.forEach(c => {
+      const card = document.createElement('div'); card.className = 'card';
+      card.innerHTML = `<h3>${c.nome}</h3><p>${c.descricao}</p><p><strong>Vagas:</strong> ${c.vagas}</p>`;
+      listaCursosEl.appendChild(card);
+      const opt = document.createElement('option'); opt.value = c.id; opt.textContent = c.nome; cursoSelect.appendChild(opt);
+    });
+  }catch(err){
+    listaCursosEl.textContent = 'Não foi possível carregar os cursos.';
+    console.error(err);
+  }
+}
+
+form.addEventListener('submit', async (ev) =>{
+  ev.preventDefault();
+  const nome = document.getElementById('nome').value.trim();
+  const email = document.getElementById('email').value.trim();
+  const cursoId = cursoSelect.value;
+  const payload = { nome, email, cursoId };
+  try{
+    const res = await fetch(BACKEND + '/inscricao', {
+      method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(payload)
+    });
+    const data = await res.json();
+    document.getElementById('resultado').textContent = data.message || 'Inscrição enviada.';
+    form.reset();
+    carregarCursos();
+  }catch(err){
+    document.getElementById('resultado').textContent = 'Erro ao enviar inscrição.';
+    console.error(err);
+  }
+});
+
+
+AndroidManifest.xml
+
+xml
+<manifest package="com.example.cursinho"
+    xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-permission android:name="android.permission.INTERNET" />
+
+    <application
+        android:allowBackup="true"
+        android:label="Cursinho Backend"
+        android:theme="@style/Theme.AppCompat.Light.NoActionBar">
+        <activity android:name=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>
+
+
+MainActivity.kt`
+
+kotlin
+package com.example.cursinho
+
+import android.net.wifi.WifiManager
+import android.os.Bundle
+import android.text.format.Formatter
+import androidx.appcompat.app.AppCompatActivity
+import android.widget.TextView
+import android.widget.Button
+import android.widget.Toast
+
+class MainActivity : AppCompatActivity() {
+    private lateinit var server: Server
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContentView(androidx.constraintlayout.widget.ConstraintLayout(this).apply { id = android.R.id.content })
+
+        // Layout simples programático para informar IP e botão parar/iniciar
+        val tv = TextView(this)
+        val btn = Button(this)
+        tv.textSize = 16f
+        btn.text = "Parar Servidor"
+
+        setContentView(R.layout.activity_main)
+
+        val ipText: TextView = findViewById(R.id.ip_text)
+        val toggleBtn: Button = findViewById(R.id.toggle_btn)
+
+        val wifi = applicationContext.getSystemService(WIFI_SERVICE) as WifiManager
+        val ip = Formatter.formatIpAddress(wifi.connectionInfo.ipAddress)
+        ipText.text = "Servidor HTTP: http://$ip:8080"
+
+        server = Server()
+        server.start()
+
+        toggleBtn.setOnClickListener{
+            if(server.isAlive){
+                server.stop()
+                toggleBtn.text = "Iniciar Servidor"
+                Toast.makeText(this, "Servidor parado", Toast.LENGTH_SHORT).show()
+            } else {
+                server = Server()
+                server.start()
+                toggleBtn.text = "Parar Servidor"
+                Toast.makeText(this, "Servidor iniciado", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        server.stop()
+    }
+}
